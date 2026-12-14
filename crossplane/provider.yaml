@@ -1,0 +1,6 @@
+apiVersion: pkg.crossplane.io/v1
+kind: Provider
+metadata:
+  name: crossplane-contrib-provider-http
+spec:
+  package: xpkg.crossplane.io/crossplane-contrib/provider-http:v1.0.16

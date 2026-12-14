@@ -1,0 +1,85 @@
+apiVersion: apiextensions.crossplane.io/v2
+kind: CompositeResourceDefinition
+metadata:
+  name: manageddomains.omega.dyokto.io
+spec:
+  scope: Namespaced
+  group: omega.dyokto.io
+  names:
+    kind: ManagedDomain
+    plural: manageddomains
+  versions:
+    - name: v1alpha1
+      served: true
+      referenceable: true
+      schema:
+        openAPIV3Schema:
+          type: object
+          description: An Omega domain and the Cedar policies stored for it.
+          properties:
+            spec:
+              type: object
+              required: [domain]
+              properties:
+                domain:
+                  type: string
+                  description: |
+                    Omega domain name: dot-separated lowercase labels such as
+                    payments.api. The parent domain must already exist.
+                  maxLength: 253
+                  pattern: '^[a-z0-9]([a-z0-9_-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9_-]*[a-z0-9])?)*$'
+                  x-kubernetes-validations:
+                    - rule: self == oldSelf
+                      message: domain is immutable
+                description:
+                  type: string
+                  description: Set when the domain is created. Omega has no API to change it.
+                  x-kubernetes-validations:
+                    - rule: self == oldSelf
+                      message: description is immutable
+                admins:
+                  type: array
+                  description: |
+                    SPIFFE IDs that administer the domain, set when it is
+                    created. Empty makes the Crossplane client identity the
+                    admin.
+                  items:
+                    type: string
+                    pattern: '^spiffe://'
+                  x-kubernetes-validations:
+                    - rule: self == oldSelf
+                      message: admins is immutable
+                policies:
+                  type: array
+                  description: |
+                    Cedar policies stored in Omega through /v1/policies. Ids
+                    are global in Omega, not per domain.
+                  x-kubernetes-list-type: map
+                  x-kubernetes-list-map-keys: [id]
+                  items:
+                    type: object
+                    required: [id, text]
+                    properties:
+                      id:
+                        type: string
+                        maxLength: 63
+                        pattern: '^[a-z0-9]([a-z0-9_-]*[a-z0-9])?$'
+                      text:
+                        type: string
+                        minLength: 1
+                        maxLength: 65536
+                omega:
+                  type: object
+                  default: {}
+                  properties:
+                    url:
+                      type: string
+                      description: Base URL of the Omega server.
+                      default: https://omega.omega-system.svc:8443
+                      pattern: '^https://'
+                    providerConfigName:
+                      type: string
+                      description: |
+                        provider-http ClusterProviderConfig holding the CA and
+                        the client certificate of a --domain-root-admin.
+                      default: omega

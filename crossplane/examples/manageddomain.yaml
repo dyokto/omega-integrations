@@ -1,0 +1,17 @@
+apiVersion: omega.dyokto.io/v1alpha1
+kind: ManagedDomain
+metadata:
+  name: payments
+  namespace: team-payments
+spec:
+  domain: payments
+  description: Payments team
+  policies:
+    - id: payments-read
+      text: |
+        @id("workloads-read")
+        permit (
+          principal in Domain::"payments",
+          action == Action::"read",
+          resource
+        );

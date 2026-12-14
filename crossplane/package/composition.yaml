@@ -1,0 +1,105 @@
+apiVersion: apiextensions.crossplane.io/v1
+kind: Composition
+metadata:
+  name: manageddomain-omega
+spec:
+  compositeTypeRef:
+    apiVersion: omega.dyokto.io/v1alpha1
+    kind: ManagedDomain
+  mode: Pipeline
+  pipeline:
+    - step: omega-requests
+      functionRef:
+        name: crossplane-contrib-function-go-templating
+      input:
+        apiVersion: gotemplating.fn.crossplane.io/v1beta1
+        kind: GoTemplate
+        source: Inline
+        options:
+          - missingkey=error
+        inline:
+          # One provider-http Request for the domain and one per policy.
+          # payload.body is a JSON string; the mappings read it with jq.
+          # Omega's API: POST/GET/DELETE /v1/domains[/{name}] and
+          # POST/GET/PUT/DELETE /v1/policies[/{id}] (api/openapi.yaml).
+          template: |
+            {{- $spec := .observed.composite.resource.spec }}
+            {{- $url := $spec.omega.url }}
+            {{- $pc := $spec.omega.providerConfigName }}
+            {{- $domain := dict "name" $spec.domain }}
+            {{- with get $spec "description" }}{{ $_ := set $domain "description" . }}{{ end }}
+            {{- with get $spec "admins" }}{{ $_ := set $domain "admins" . }}{{ end }}
+            ---
+            apiVersion: http.m.crossplane.io/v1alpha2
+            kind: Request
+            metadata:
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: domain
+            spec:
+              providerConfigRef:
+                kind: ClusterProviderConfig
+                name: {{ $pc }}
+              forProvider:
+                headers:
+                  Content-Type: [application/json]
+                payload:
+                  baseUrl: {{ $url | toJson }}
+                  body: {{ $domain | toJson | toJson }}
+                # No UPDATE mapping: Omega cannot change a domain after
+                # creation, so the XRD makes those fields immutable.
+                mappings:
+                  - action: CREATE
+                    method: POST
+                    url: .payload.baseUrl + "/v1/domains"
+                    body: .payload.body
+                  - action: OBSERVE
+                    method: GET
+                    url: .payload.baseUrl + "/v1/domains/" + .payload.body.name
+                  - action: REMOVE
+                    method: DELETE
+                    url: .payload.baseUrl + "/v1/domains/" + .payload.body.name
+            {{- range $p := (get $spec "policies" | default list) }}
+            ---
+            apiVersion: http.m.crossplane.io/v1alpha2
+            kind: Request
+            metadata:
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: policy-{{ $p.id }}
+            spec:
+              providerConfigRef:
+                kind: ClusterProviderConfig
+                name: {{ $pc }}
+              forProvider:
+                headers:
+                  Content-Type: [application/json]
+                payload:
+                  baseUrl: {{ $url | toJson }}
+                  body: {{ dict "id" $p.id "text" $p.text | toJson | toJson }}
+                # The GET body must contain the PUT body, or provider-http
+                # sends the PUT. If-Match "*" (a jq string literal) makes
+                # Crossplane the owner: a change made in Omega directly is
+                # reverted on the next poll.
+                mappings:
+                  - action: CREATE
+                    method: POST
+                    url: .payload.baseUrl + "/v1/policies"
+                    body: "{id: .payload.body.id, text: .payload.body.text}"
+                  - action: OBSERVE
+                    method: GET
+                    url: .payload.baseUrl + "/v1/policies/" + .payload.body.id
+                  - action: UPDATE
+                    method: PUT
+                    url: .payload.baseUrl + "/v1/policies/" + .payload.body.id
+                    body: "{id: .payload.body.id, text: .payload.body.text}"
+                    headers:
+                      Content-Type: [application/json]
+                      If-Match: ['"*"']
+                  - action: REMOVE
+                    method: DELETE
+                    url: .payload.baseUrl + "/v1/policies/" + .payload.body.id
+                    headers:
+                      If-Match: ['"*"']
+            {{- end }}
+    - step: automatically-detect-ready-composed-resources
+      functionRef:
+        name: crossplane-contrib-function-auto-ready
