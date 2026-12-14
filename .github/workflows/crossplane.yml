@@ -1,0 +1,59 @@
+name: crossplane
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - crossplane/**
+      - .github/workflows/crossplane.yml
+  pull_request:
+    paths:
+      - crossplane/**
+      - .github/workflows/crossplane.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: crossplane-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CROSSPLANE_CLI_VERSION: v2.5.1
+  CROSSPLANE_CLI_SHA256: 00e56a7a40750d8e6d54c9d9d50bf44a22042f9fb2c27435bebabfbe566d9edb
+
+defaults:
+  run:
+    working-directory: crossplane
+
+jobs:
+  test:
+    name: lint / build / render
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: install the crossplane CLI
+        run: |
+          curl -fsSLo "$RUNNER_TEMP/crossplane" "https://cli.crossplane.io/stable/${CROSSPLANE_CLI_VERSION}/bin/linux_amd64/crossplane"
+          echo "${CROSSPLANE_CLI_SHA256}  $RUNNER_TEMP/crossplane" | sha256sum -c -
+          install -m 0755 "$RUNNER_TEMP/crossplane" /usr/local/bin/crossplane
+      - run: make lint
+      - run: make build
+      - run: make test
+
+  e2e:
+    name: e2e (kind)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5
+      - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          cluster_name: omega-crossplane
+      - name: test/e2e.sh
+        run: |
+          OMEGA_IMAGE="$(make -s print-omega-image)" test/e2e.sh
