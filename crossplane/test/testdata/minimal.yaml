@@ -1,0 +1,8 @@
+# No description, admins or policies: one Request, for the domain only.
+apiVersion: omega.dyokto.io/v1alpha1
+kind: ManagedDomain
+metadata:
+  name: api
+  namespace: team-payments
+spec:
+  domain: payments.api
