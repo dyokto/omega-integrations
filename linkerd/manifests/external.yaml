@@ -1,0 +1,167 @@
+# A workload whose Linkerd proxy takes its identity from omega agent.
+#
+# The pod is not injected by Linkerd: the injector only configures
+# Linkerd's own identity service. Instead it runs proxy-init and the
+# proxy by hand, in Linkerd's mesh expansion mode, with the SPIFFE
+# Workload API socket from the SPIFFE CSI driver. Linkerd sees it as the
+# ExternalWorkload in external-workload.yaml.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ext
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ext-server
+  namespace: ext
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: ext-server
+  namespace: ext
+  labels:
+    # Not the ExternalWorkload's label: the Service selects the
+    # ExternalWorkload, not this pod.
+    role: ext-server-pod
+spec:
+  serviceAccountName: ext-server
+  automountServiceAccountToken: false
+  initContainers:
+    # iptables rules from `linkerd inject` for this Linkerd version.
+    - name: linkerd-init
+      image: cr.l5d.io/linkerd/proxy:edge-26.12.3
+      command: ["/usr/lib/linkerd/linkerd2-proxy-init"]
+      args:
+        - --firewall-bin-path
+        - iptables-nft
+        - --firewall-save-bin-path
+        - iptables-nft-save
+        - --ipv6=false
+        - --incoming-proxy-port
+        - "4143"
+        - --outgoing-proxy-port
+        - "4140"
+        - --proxy-uid
+        - "2102"
+        - --inbound-ports-to-ignore
+        - "4190,4191,4567,4568"
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          add: ["NET_ADMIN", "NET_RAW"]
+        privileged: false
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        readOnlyRootFilesystem: true
+        seccompProfile:
+          type: RuntimeDefault
+      volumeMounts:
+        - mountPath: /run
+          name: xtables-lock
+  containers:
+    - name: linkerd-proxy
+      image: cr.l5d.io/linkerd/proxy:edge-26.12.3
+      env:
+        - name: _pod_ip
+          valueFrom:
+            fieldRef:
+              fieldPath: status.podIP
+        - name: _pod_nodeName
+          valueFrom:
+            fieldRef:
+              fieldPath: spec.nodeName
+        - name: LINKERD2_PROXY_LOG
+          value: "warn,linkerd=info,linkerd_proxy_spire_client=debug,hickory=error"
+        # Identity: the SVID for this ID comes from omega agent over the
+        # SPIFFE Workload API. The proxy fails to start if the Workload
+        # API hands it no SVID with exactly this ID.
+        - name: LINKERD2_PROXY_IDENTITY_SPIRE_SOCKET
+          value: unix:///spiffe-workload-api/agent.sock
+        - name: LINKERD2_PROXY_IDENTITY_SERVER_ID
+          value: spiffe://root.linkerd.cluster.local/ns/ext/sa/ext-server
+        - name: LINKERD2_PROXY_IDENTITY_SERVER_NAME
+          value: ext-server.ext.cluster.local
+        # Linkerd's trust anchor and Omega's root: peers present
+        # certificates from either.
+        - name: LINKERD2_PROXY_IDENTITY_TRUST_ANCHORS
+          valueFrom:
+            configMapKeyRef:
+              name: mesh-trust-anchors
+              key: ca-bundle.crt
+        - name: LINKERD2_PROXY_DESTINATION_SVC_ADDR
+          value: linkerd-dst-headless.linkerd.svc.cluster.local.:8086
+        - name: LINKERD2_PROXY_DESTINATION_SVC_NAME
+          value: linkerd-destination.linkerd.serviceaccount.identity.linkerd.cluster.local
+        - name: LINKERD2_PROXY_DESTINATION_CONTEXT
+          value: '{"ns":"ext", "nodeName":"$(_pod_nodeName)", "external_workload":"ext-server"}'
+        - name: LINKERD2_PROXY_POLICY_SVC_ADDR
+          value: linkerd-policy.linkerd.svc.cluster.local.:8090
+        - name: LINKERD2_PROXY_POLICY_SVC_NAME
+          value: linkerd-destination.linkerd.serviceaccount.identity.linkerd.cluster.local
+        - name: LINKERD2_PROXY_POLICY_WORKLOAD
+          value: '{"ns":"ext", "external_workload":"ext-server"}'
+        # Ports without a Server resource; the injector's default.
+        - name: LINKERD2_PROXY_INBOUND_DEFAULT_POLICY
+          value: all-unauthenticated
+        - name: LINKERD2_PROXY_POLICY_CLUSTER_NETWORKS
+          value: "10.0.0.0/8,100.64.0.0/10,172.16.0.0/12,192.168.0.0/16,fd00::/8"
+        - name: LINKERD2_PROXY_DESTINATION_PROFILE_NETWORKS
+          value: "10.0.0.0/8,100.64.0.0/10,172.16.0.0/12,192.168.0.0/16,fd00::/8"
+        - name: LINKERD2_PROXY_INBOUND_IPS
+          value: $(_pod_ip)
+        - name: LINKERD2_PROXY_CONTROL_LISTEN_ADDR
+          value: "0.0.0.0:4190"
+        - name: LINKERD2_PROXY_ADMIN_LISTEN_ADDR
+          value: "0.0.0.0:4191"
+        - name: LINKERD2_PROXY_OUTBOUND_LISTEN_ADDR
+          value: "127.0.0.1:4140"
+        - name: LINKERD2_PROXY_INBOUND_LISTEN_ADDR
+          value: "0.0.0.0:4143"
+      ports:
+        - containerPort: 4143
+          name: linkerd-proxy
+        - containerPort: 4191
+          name: linkerd-admin
+      readinessProbe:
+        httpGet:
+          path: /ready
+          port: 4191
+        periodSeconds: 2
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: ["ALL"]
+        readOnlyRootFilesystem: true
+        runAsNonRoot: true
+        runAsUser: 2102
+        seccompProfile:
+          type: RuntimeDefault
+      volumeMounts:
+        - name: spiffe-workload-api
+          mountPath: /spiffe-workload-api
+          readOnly: true
+    - name: app
+      image: docker.io/traefik/whoami:v1.12.0@sha256:c4717a8d1f0134a7444e24f881160e033991f23027c6c5a9a3f8fd22e70d1d44
+      args: ["--port", "8080"]
+      ports:
+        - containerPort: 8080
+          name: http
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: ["ALL"]
+        readOnlyRootFilesystem: true
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+  volumes:
+    - name: spiffe-workload-api
+      csi:
+        driver: csi.spiffe.io
+        readOnly: true
+    - name: xtables-lock
+      emptyDir: {}
