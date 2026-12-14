@@ -14,7 +14,7 @@
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-# shellcheck source=versions.env
+# shellcheck source-path=SCRIPTDIR source=versions.env
 source "$HERE/versions.env"
 M="$HERE/manifests"
 CLUSTER="${CLUSTER:-omega-linkerd}"
@@ -51,7 +51,7 @@ diagnostics() {
 
 cleanup() {
 	local rc=$?
-	[[ -n "$PF_PID" ]] && kill "$PF_PID" 2>/dev/null || true
+	if [[ -n "$PF_PID" ]]; then kill "$PF_PID" 2>/dev/null || true; fi
 	if [[ $rc -ne 0 ]]; then
 		diagnostics
 	fi
