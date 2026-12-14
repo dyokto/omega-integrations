@@ -64,6 +64,9 @@ spec:
   containers:
     - name: linkerd-proxy
       image: cr.l5d.io/linkerd/proxy:edge-26.12.3
+      # The image's entrypoint (linkerd2-proxy-identity) prepares a key
+      # and CSR for Linkerd's identity service. Run the proxy directly.
+      command: ["/usr/lib/linkerd/linkerd2-proxy"]
       env:
         - name: _pod_ip
           valueFrom:
