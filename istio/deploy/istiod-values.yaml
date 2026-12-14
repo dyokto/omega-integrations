@@ -1,0 +1,65 @@
+# Values for the istiod Helm chart (Istio 1.32).
+meshConfig:
+  trustDomain: cluster.local
+  # AuthorizationPolicy with action CUSTOM and provider "omega" sends each
+  # request to omega-ext-authz, which asks Omega's AuthZEN PDP.
+  extensionProviders:
+    - name: omega
+      envoyExtAuthzGrpc:
+        service: omega-ext-authz.omega.svc.cluster.local
+        port: 9191
+        timeout: 2s
+        failOpen: false
+
+# A pod annotated with
+#   inject.istio.io/templates: sidecar,omega
+#   sidecar.istio.io/nativeSidecar: "false"
+# gets omega-sds next to istio-proxy. omega-sds fetches the pod's X.509-SVID
+# from omega agent and serves it over SDS on the socket istio-agent looks for
+# (WORKLOAD_IDENTITY_SOCKET_FILE). istio-agent waits up to
+# WORKLOAD_IDENTITY_SOCKET_TIMEOUT for it and fails rather than fall back to
+# istiod's CA. Native sidecars are off for these pods because istio-proxy
+# would then start, and wait, before omega-sds could.
+sidecarInjectorWebhook:
+  templates:
+    omega: |
+      spec:
+        containers:
+        - name: istio-proxy
+          env:
+          - name: WORKLOAD_IDENTITY_SOCKET_FILE
+            value: omega.sock
+          - name: WORKLOAD_IDENTITY_SOCKET_TIMEOUT
+            value: 120s
+        - name: omega-sds
+          image: ghcr.io/dyokto/omega-istio:dev
+          imagePullPolicy: IfNotPresent
+          command: ["/usr/local/bin/omega-sds"]
+          args:
+          - --workload-api-addr=unix:///spiffe-workload-api/agent.sock
+          - --listen=/var/run/secrets/workload-spiffe-uds/omega.sock
+          securityContext:
+            runAsUser: 1337
+            runAsGroup: 1337
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+          volumeMounts:
+          - name: workload-socket
+            mountPath: /var/run/secrets/workload-spiffe-uds
+          - name: spiffe-workload-api
+            mountPath: /spiffe-workload-api
+            readOnly: true
+        volumes:
+        - name: spiffe-workload-api
+          csi:
+            driver: csi.spiffe.io
+            readOnly: true

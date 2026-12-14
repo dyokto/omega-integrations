@@ -1,0 +1,35 @@
+# Values for the Omega Helm chart (https://dyokto.github.io/omega, 0.17.0).
+#
+# - trustDomain matches Istio's meshConfig.trustDomain (cluster.local), and
+#   svidTemplate gives each pod the SPIFFE ID Istio expects for its service
+#   account, so Istio's secure naming and AuthorizationPolicy principals work
+#   unchanged.
+# - The agent's Kubernetes workload attestor identifies the omega-sds
+#   container by its pod. It is Omega's development and evaluation path and
+#   needs a server without --require-auth (Omega ADR 0020).
+# - The SPIFFE CSI driver mounts the agent's socket into pods.
+server:
+  trustDomain: cluster.local
+  persistence:
+    enabled: false
+  policyDir: /etc/omega/policy
+
+agent:
+  k8sWorkloadAttestor:
+    enabled: true
+    svidTemplate: "spiffe://cluster.local/ns/{namespace}/sa/{serviceaccount}"
+
+csi:
+  enabled: true
+
+# Cedar policies for the demo: the client service account may GET /get on
+# the web service. Everything else is denied by default.
+policy:
+  inline:
+    demo.cedar: |
+      @id("demo-client-may-get")
+      permit (
+        principal == Spiffe::"spiffe://cluster.local/ns/demo/sa/client",
+        action == Action::"GET",
+        resource == HttpPath::"/get"
+      );

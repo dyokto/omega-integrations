@@ -1,0 +1,69 @@
+name: istio
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "istio/**"
+      - ".github/workflows/istio.yml"
+  pull_request:
+    paths:
+      - "istio/**"
+      - ".github/workflows/istio.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: istio-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    working-directory: istio
+
+jobs:
+  go:
+    name: lint / test / fuzz
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: istio/go.mod
+          cache-dependency-path: istio/go.sum
+      - name: gofmt
+        run: test -z "$(gofmt -l .)"
+      - name: vet
+        run: go vet ./...
+      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: v2.16.0
+          working-directory: istio
+      - name: shellcheck
+        run: shellcheck e2e/run.sh
+      - name: test
+        run: go test -race -count=1 ./...
+      # A short run: a regression gate, not a hunt.
+      - name: fuzz
+        run: go test -run '^$' -fuzz FuzzDecision -fuzztime 30s ./internal/extauthz
+
+  e2e:
+    name: e2e (kind, Omega, Istio)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          version: v0.33.0
+          install_only: true
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v3.22.2
+      - name: run
+        run: ./e2e/run.sh

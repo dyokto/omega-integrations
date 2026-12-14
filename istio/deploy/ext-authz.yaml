@@ -1,0 +1,62 @@
+# omega-ext-authz: Envoy ext_authz gRPC server that asks Omega's AuthZEN PDP.
+# It runs in Omega's namespace, outside the mesh, and reaches Omega over the
+# cluster network in plain HTTP; put TLS in front of both for anything but
+# evaluation.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: omega-ext-authz
+  namespace: omega
+  labels:
+    app: omega-ext-authz
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: omega-ext-authz
+  template:
+    metadata:
+      labels:
+        app: omega-ext-authz
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: omega-ext-authz
+          image: ghcr.io/dyokto/omega-istio:dev
+          imagePullPolicy: IfNotPresent
+          args:
+            - --listen=:9191
+            - --evaluation-url=http://omega-server.omega.svc:8080/access/v1/evaluation
+            - --timeout=2s
+          ports:
+            - name: grpc
+              containerPort: 9191
+          readinessProbe:
+            grpc:
+              port: 9191
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: omega-ext-authz
+  namespace: omega
+spec:
+  selector:
+    app: omega-ext-authz
+  ports:
+    - name: grpc
+      port: 9191
+      targetPort: grpc
+      appProtocol: grpc
