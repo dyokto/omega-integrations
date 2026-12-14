@@ -1,6 +1,6 @@
 # Omega chart values for the Linkerd e2e in kind.
 server:
-  # Any trust domain works. This one is the one Linkerd's mesh expansion docs use.
+  # The trust domain Linkerd's mesh expansion docs use.
   trustDomain: root.linkerd.cluster.local
   persistence:
     enabled: false
