@@ -227,7 +227,18 @@ cat "$WORK/wrong.txt"
 code="$(awk 'toupper($1) ~ /^HTTP/ {c=$2} END {print c}' "$WORK/wrong.txt")"
 [[ -n "$code" && "$code" != 200 && "$code" != 403 ]] ||
 	fail "request to the wrong-identity Service got '$code', want a proxy error"
-ok "client's proxy answered $code instead of connecting to spiffe://$TD/ns/ext/sa/someone-else"
+ok "client's proxy answered $code to the request"
+# The cause must be the identity check, not missing endpoints: the client
+# proxy logs the failed TLS connection to the pod.
+for _ in $(seq 1 15); do
+	kubectl -n client logs client -c linkerd-proxy >"$WORK/client-proxy.log"
+	grep -F "$EXT_POD_IP:8080" "$WORK/client-proxy.log" | grep -F 'certificate does not match TLS identity' >"$WORK/mismatch.txt" && break
+	sleep 2
+done
+[[ -s "$WORK/mismatch.txt" ]] ||
+	fail "client's proxy log has no 'certificate does not match TLS identity' for $EXT_POD_IP:8080"
+tail -n1 "$WORK/mismatch.txt"
+ok "client's proxy refused the connection: certificate does not match TLS identity"
 
 echo
 log "PASS: Linkerd proxy identity from omega agent over the SPIFFE Workload API"

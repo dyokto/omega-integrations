@@ -31,7 +31,7 @@ Needs `kind`, `kubectl`, `helm`, `openssl`, `curl` and Docker. `KEEP_CLUSTER=1 m
 1. The certificate the `ext-server` proxy presents has the URI SAN `spiffe://root.linkerd.cluster.local/ns/ext/sa/ext-server`, chains to Omega's root and not to Linkerd's trust anchor, and the Omega agent log shows it attested that pod.
 2. The meshed `client` pod gets a 200 from `ext-server` through its Service. The client proxy's metrics show an outbound mTLS connection with that SPIFFE ID as `server_id`, the `ext-server` proxy's metrics show the inbound connection with the client's Linkerd identity as `client_id`, and the app received that identity in `l5d-client-id`.
 3. The meshed `other` pod and the unmeshed pod get 403 from the `ext-server` proxy.
-4. A second `ExternalWorkload` and Service for the same pod, registered with an identity Omega did not issue to it ([manifests/wrong-identity.yaml](manifests/wrong-identity.yaml)), gets an error from the client's proxy (not 200, not 403): the client checks the SPIFFE ID in the certificate before it sends the request.
+4. A second `ExternalWorkload` and Service for the same pod, registered with an identity Omega did not issue to it ([manifests/wrong-identity.yaml](manifests/wrong-identity.yaml)), gets an error from the client's proxy (not 200, not 403), and the client proxy logs `certificate does not match TLS identity` for the pod's address: the client checks the SPIFFE ID in the certificate before it sends the request.
 
 ## What works today and what does not
 
