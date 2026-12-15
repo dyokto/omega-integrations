@@ -10,3 +10,22 @@ updates:
       actions-all:
         patterns:
           - "*"
+
+  - package-ecosystem: gomod
+    directory: "/istio"
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "deps(istio)"
+    groups:
+      gomod-istio:
+        update-types:
+          - minor
+          - patch
+
+  - package-ecosystem: docker
+    directory: "/istio"
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "deps(istio)"
