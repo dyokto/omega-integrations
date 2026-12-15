@@ -1,0 +1,77 @@
+# Omega server for the end-to-end check: mTLS with --require-auth and the
+# client certificate optional, so the trust bundles can be read without
+# one (ADR 0012). No --domain-root-admin: nothing here writes to Omega.
+# OMEGA_IMAGE is substituted by e2e.sh from the Makefile.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: omega-system
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: omega
+  namespace: omega-system
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: omega
+  template:
+    metadata:
+      labels:
+        app: omega
+    spec:
+      securityContext:
+        runAsNonRoot: true
+      containers:
+        - name: omega
+          image: OMEGA_IMAGE
+          args:
+            - server
+            - --http-addr=0.0.0.0:8443
+            - --trust-domain=omega.test
+            - --data-dir=/data
+            - --tls-cert=/tls/tls.crt
+            - --tls-key=/tls/tls.key
+            - --client-ca=/tls/ca.crt
+            - --require-auth
+            - --client-cert-optional
+          ports:
+            - name: https
+              containerPort: 8443
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: https
+              scheme: HTTPS
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: tls
+              mountPath: /tls
+              readOnly: true
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: tls
+          secret:
+            secretName: omega-tls
+        - name: data
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: omega
+  namespace: omega-system
+spec:
+  selector:
+    app: omega
+  ports:
+    - name: https
+      port: 8443
+      targetPort: https
