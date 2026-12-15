@@ -1,0 +1,27 @@
+# The Omega server in omega-values.yaml runs without --require-auth, so
+# POST /v1/svid issues an SVID for any SPIFFE ID in the trust domain to
+# whoever can reach it, and every Linkerd proxy here trusts Omega's root.
+# Only the agents may reach the server's API port. kubectl port-forward
+# (used by e2e.sh to read the bundle) enters the pod over loopback and is
+# not subject to this policy.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: omega-server-from-agents
+  namespace: omega
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: omega
+      app.kubernetes.io/component: server
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/instance: omega
+              app.kubernetes.io/component: agent
+      ports:
+        - protocol: TCP
+          port: 8080

@@ -24,6 +24,7 @@ EXT_ID="spiffe://$TD/ns/ext/sa/ext-server"
 EXT_SNI=ext-server.ext.cluster.local
 CLIENT_ID=client.client.serviceaccount.identity.linkerd.cluster.local
 URL=http://ext-server.ext.svc.cluster.local:8080/
+PF_PID=""
 
 log() { echo "[e2e] $*"; }
 ok() { echo "  ok: $*"; }
@@ -50,6 +51,7 @@ diagnostics() {
 
 cleanup() {
 	local rc=$?
+	if [[ -n "$PF_PID" ]]; then kill "$PF_PID" 2>/dev/null || true; fi
 	if [[ $rc -ne 0 ]]; then
 		diagnostics
 	fi
@@ -101,13 +103,26 @@ kind delete cluster --name "$CLUSTER" >/dev/null 2>&1 || true
 kind create cluster --name "$CLUSTER" --image "$KIND_NODE_IMAGE" --wait 120s
 
 log "installing Omega $OMEGA_CHART_VERSION (agent k8s attestor, SPIFFE CSI driver)"
+kubectl create namespace omega
+# Before the server starts: only the agents may reach its API (see the file).
+kubectl apply -f "$M/omega-netpol.yaml"
 helm install omega omega --repo https://dyokto.github.io/omega --version "$OMEGA_CHART_VERSION" \
-	-n omega --create-namespace -f "$HERE/omega-values.yaml" --wait --timeout 5m
+	-n omega -f "$HERE/omega-values.yaml" --wait --timeout 5m
 kubectl -n omega rollout status daemonset/omega-agent --timeout=180s
 kubectl -n omega rollout status daemonset/omega-csi --timeout=180s
 
 log "fetching Omega's X.509 trust bundle (GET /v1/bundle)"
-kubectl get --raw "/api/v1/namespaces/omega/services/http:omega-server:8080/proxy/v1/bundle" >"$WORK/omega-root.pem"
+# Over port-forward: the NetworkPolicy keeps the API server's service
+# proxy out, like every other client that is not an agent.
+kubectl -n omega port-forward svc/omega-server 18080:8080 >"$WORK/port-forward.log" 2>&1 &
+PF_PID=$!
+for _ in $(seq 1 30); do
+	curl -sSf --max-time 5 -o "$WORK/omega-root.pem" http://127.0.0.1:18080/v1/bundle 2>/dev/null && break
+	sleep 1
+done
+kill "$PF_PID" 2>/dev/null || true
+PF_PID=""
+touch "$WORK/omega-root.pem"
 grep -q 'BEGIN CERTIFICATE' "$WORK/omega-root.pem" || fail "no certificate in Omega's bundle"
 openssl x509 -in "$WORK/omega-root.pem" -noout -subject
 
@@ -244,6 +259,22 @@ done
 	fail "client's proxy log has no 'certificate does not match TLS identity' for $EXT_POD_IP:8080"
 tail -n1 "$WORK/mismatch.txt"
 ok "client's proxy refused the connection: certificate does not match TLS identity"
+
+log "check 5: only the agents reach the Omega server, which issues any SVID it is asked for"
+# The plain pod POSTs to /v1/svid; the NetworkPolicy must drop it before
+# it connects. curl exit 28 (timeout) or 7 (refused) with no HTTP status;
+# exit 6 (no DNS) would not prove anything.
+set +e
+kubectl -n plain exec plain -c curl -- curl -sS -o /dev/null -w '%{http_code}' --max-time 5 \
+	-X POST -H 'Content-Type: application/json' -d '{}' \
+	http://omega-server.omega.svc.cluster.local:8080/v1/svid >"$WORK/svid-code.txt" 2>"$WORK/svid-err.txt"
+rc=$?
+set -e
+code="$(cat "$WORK/svid-code.txt")"
+cat "$WORK/svid-err.txt"
+[[ "$code" == 000 && ($rc == 28 || $rc == 7) ]] ||
+	fail "plain pod reached omega-server /v1/svid (HTTP $code, curl exit $rc), want no connection"
+ok "plain pod cannot connect to omega-server:8080 (curl exit $rc); the agent could (check 1)"
 
 echo
 log "PASS: Linkerd proxy identity from omega agent over the SPIFFE Workload API"
