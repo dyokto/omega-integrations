@@ -13,7 +13,8 @@ The proxy uses Linkerd's mesh expansion mode, the mode Linkerd documents for [no
 | [manifests/external.yaml](manifests/external.yaml) | The `ext-server` pod: proxy-init, a Linkerd proxy with `LINKERD2_PROXY_IDENTITY_SPIRE_WORKLOAD_API_ADDRESS` pointing at the CSI-mounted `agent.sock`, and an HTTP app. |
 | [manifests/external-workload.yaml](manifests/external-workload.yaml) | The `ExternalWorkload` for that pod (identity `spiffe://root.linkerd.cluster.local/ns/ext/sa/ext-server`) and a `Service` that selects it. |
 | [manifests/policy.yaml](manifests/policy.yaml) | `Server`, `MeshTLSAuthentication` and `AuthorizationPolicy`: only the meshed `client` service account may call port 8080. |
-| [manifests/clients.yaml](manifests/clients.yaml) | Two injected clients (`client`, `other`) and one pod that is not meshed. |
+| [manifests/wrong-identity.yaml](manifests/wrong-identity.yaml) | The same pod under an identity it does not hold, for the negative check. |
+| [manifests/clients.yaml](manifests/clients.yaml) | Two injected clients (`client`, `other`), one pod that is not meshed, and an openssl pod that reads the proxy's certificate. |
 | [e2e.sh](e2e.sh) | The end-to-end check. |
 
 ## Run
@@ -30,7 +31,7 @@ Needs `kind`, `kubectl`, `helm`, `openssl`, `curl` and Docker. `KEEP_CLUSTER=1 m
 1. The certificate the `ext-server` proxy presents has the URI SAN `spiffe://root.linkerd.cluster.local/ns/ext/sa/ext-server`, chains to Omega's root and not to Linkerd's trust anchor, and the Omega agent log shows it attested that pod.
 2. The meshed `client` pod gets a 200 from `ext-server` through its Service. The client proxy's metrics show an outbound mTLS connection with that SPIFFE ID as `server_id`, the `ext-server` proxy's metrics show the inbound connection with the client's Linkerd identity as `client_id`, and the app received that identity in `l5d-client-id`.
 3. The meshed `other` pod and the unmeshed pod get 403 from the `ext-server` proxy.
-4. With the `ExternalWorkload` changed to expect a different SPIFFE ID, the client's requests fail; with the right ID restored, they succeed again.
+4. A second `ExternalWorkload` and Service for the same pod, registered with an identity Omega did not issue to it ([manifests/wrong-identity.yaml](manifests/wrong-identity.yaml)), gets an error from the client's proxy (not 200, not 403): the client checks the SPIFFE ID in the certificate before it sends the request.
 
 ## What works today and what does not
 

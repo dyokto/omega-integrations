@@ -83,18 +83,10 @@ wait_code() {
 	return 1
 }
 
-# wait_code_not POD_NS POD CODE: retries until the request does not return CODE.
-wait_code_not() {
-	local code=""
-	for _ in $(seq 1 60); do
-		code="$(curl_code "$1" "$2")"
-		[[ "$code" != "$3" ]] && {
-			echo "$code"
-			return 0
-		}
-		sleep 2
-	done
-	return 1
+# mark_ready NAME: sets the Ready condition of ExternalWorkload ext/NAME.
+mark_ready() {
+	kubectl -n ext patch externalworkload "$1" --subresource=status --type=merge \
+		-p "{\"status\":{\"conditions\":[{\"type\":\"Ready\",\"status\":\"True\",\"lastTransitionTime\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}]}}"
 }
 
 metrics() { kubectl get --raw "/api/v1/namespaces/$1/pods/$2:4191/proxy/metrics"; }
@@ -157,8 +149,7 @@ EXT_POD_IP="$(kubectl -n ext get pod ext-server -o jsonpath='{.status.podIP}')"
 sed "s/\${EXT_POD_IP}/$EXT_POD_IP/" "$M/external-workload.yaml" | kubectl apply -f -
 # Nothing probes an ExternalWorkload in-cluster; mark it Ready as the
 # Linkerd mesh expansion docs do.
-kubectl -n ext patch externalworkload ext-server --subresource=status --type=merge \
-	-p "{\"status\":{\"conditions\":[{\"type\":\"Ready\",\"status\":\"True\",\"lastTransitionTime\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}]}}"
+mark_ready ext-server
 kubectl apply -f "$M/policy.yaml"
 
 log "starting clients"
@@ -217,16 +208,26 @@ code="$(curl_code plain plain)"
 [[ "$code" == 403 ]] || fail "unmeshed plain/plain got $code, want 403"
 ok "unmeshed client: 403"
 
-log "check 4: the client refuses ext-server when it expects another identity"
-kubectl -n ext patch externalworkload ext-server --type=merge \
-	-p "{\"spec\":{\"meshTLS\":{\"identity\":\"spiffe://$TD/ns/ext/sa/someone-else\"}}}"
-code="$(wait_code_not client client 200)" ||
-	fail "client still got 200 after the expected identity changed"
-ok "client got $code once Linkerd expected spiffe://$TD/ns/ext/sa/someone-else"
-kubectl -n ext patch externalworkload ext-server --type=merge \
-	-p "{\"spec\":{\"meshTLS\":{\"identity\":\"$EXT_ID\"}}}"
-wait_code client client 200 || fail "client did not recover after restoring the identity"
-ok "200 again with the identity restored"
+log "check 4: a client refuses ext-server when Linkerd expects another identity for it"
+sed "s/\${EXT_POD_IP}/$EXT_POD_IP/" "$M/wrong-identity.yaml" | kubectl apply -f -
+mark_ready ext-server-wrong-id
+listed=0
+for _ in $(seq 1 60); do
+	kubectl -n ext get endpointslices -l kubernetes.io/service-name=ext-server-wrong-id \
+		-o jsonpath='{.items[*].endpoints[*].addresses[*]}' | grep -wF "$EXT_POD_IP" >/dev/null && {
+		listed=1
+		break
+	}
+	sleep 2
+done
+[[ $listed == 1 ]] || fail "no EndpointSlice lists $EXT_POD_IP for ext-server-wrong-id"
+kubectl -n client exec client -c curl -- curl -sS -o /dev/null -D - --max-time 10 \
+	http://ext-server-wrong-id.ext.svc.cluster.local:8080/ >"$WORK/wrong.txt" 2>&1 || true
+cat "$WORK/wrong.txt"
+code="$(awk 'toupper($1) ~ /^HTTP/ {c=$2} END {print c}' "$WORK/wrong.txt")"
+[[ -n "$code" && "$code" != 200 && "$code" != 403 ]] ||
+	fail "request to the wrong-identity Service got '$code', want a proxy error"
+ok "client's proxy answered $code instead of connecting to spiffe://$TD/ns/ext/sa/someone-else"
 
 echo
 log "PASS: Linkerd proxy identity from omega agent over the SPIFFE Workload API"
