@@ -8,7 +8,7 @@ A `ClusterSecretStore` for [External Secrets Operator](https://external-secrets.
 | `jwt-bundle` | `GET /v1/jwt/bundle` | JWKS, to verify JWT-SVIDs |
 | `spiffe-bundle` | `GET /v1/spiffe-bundle` | SPIFFE trust domain bundle, both of the above in one document |
 
-Any other key fails the sync; the store's URL template maps only these three.
+The store's URL template maps only these three keys. Any other key is sent to `/v1/unsupported-key`, which Omega answers with 404, so the sync fails (with ESO's default `deletionPolicy: Retain`) and the store never reaches another Omega path.
 
 Status: **experimental**. Tested against Omega 0.17.0 and ESO 2.15.0 (`external-secrets.io/v1`).
 

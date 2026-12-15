@@ -4,7 +4,8 @@
 # Kubernetes needed.
 #
 #   - /v1/bundle, /v1/jwt/bundle and /v1/spiffe-bundle answer 200 to a
-#     caller with no client certificate (ESO sends none);
+#     caller with no client certificate (ESO sends none), and
+#     /v1/unsupported-key, where the store sends any other key, 404;
 #   - issuing a JWT-SVID or an X.509-SVID without one is refused;
 #   - test/verify_jwt.py accepts a JWT-SVID Omega issued and rejects one
 #     with a changed payload.
@@ -65,6 +66,9 @@ jq -e '.keys | length > 0' "$WORK/jwks.json" >/dev/null || fail "/v1/jwt/bundle 
 anon -f "$U/v1/spiffe-bundle" >"$WORK/spiffe.json" || fail "/v1/spiffe-bundle"
 jq -e '[.keys[].use] | index("x509-svid") and index("jwt-svid")' "$WORK/spiffe.json" >/dev/null ||
 	fail "/v1/spiffe-bundle lacks x509-svid or jwt-svid keys"
+
+code="$(anon -o /dev/null -w '%{http_code}' "$U/v1/unsupported-key")"
+[[ "$code" == 404 ]] || fail "/v1/unsupported-key (where the store sends unknown keys): want 404, got $code"
 
 echo "anonymous issuance is refused"
 jwt_req="$(jq -n --arg id "$CLIENT" '{spiffe_id: $id, audience: ["test"]}')"
