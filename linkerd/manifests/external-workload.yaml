@@ -1,0 +1,32 @@
+# Registers the ext-server pod with Linkerd as an ExternalWorkload.
+# e2e.sh replaces ${EXT_POD_IP} with the pod's IP before applying.
+# meshTLS.identity is the SPIFFE ID Omega issues to the pod's proxy;
+# clients refuse a server certificate without it.
+apiVersion: workload.linkerd.io/v1beta1
+kind: ExternalWorkload
+metadata:
+  name: ext-server
+  namespace: ext
+  labels:
+    app: ext-server
+spec:
+  meshTLS:
+    identity: spiffe://root.linkerd.cluster.local/ns/ext/sa/ext-server
+    serverName: ext-server.ext.cluster.local
+  workloadIPs:
+    - ip: ${EXT_POD_IP}
+  ports:
+    - port: 8080
+      name: http
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ext-server
+  namespace: ext
+spec:
+  selector:
+    app: ext-server
+  ports:
+    - port: 8080
+      name: http

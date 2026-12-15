@@ -1,0 +1,39 @@
+# Port 8080 of ext-server accepts only the meshed client with service
+# account client/client. Everything else gets a deny from the
+# ext-server proxy.
+apiVersion: policy.linkerd.io/v1beta3
+kind: Server
+metadata:
+  name: ext-server-http
+  namespace: ext
+spec:
+  externalWorkloadSelector:
+    matchLabels:
+      app: ext-server
+  port: 8080
+  proxyProtocol: HTTP/1
+  accessPolicy: deny
+---
+apiVersion: policy.linkerd.io/v1alpha1
+kind: MeshTLSAuthentication
+metadata:
+  name: client-only
+  namespace: ext
+spec:
+  identities:
+    - client.client.serviceaccount.identity.linkerd.cluster.local
+---
+apiVersion: policy.linkerd.io/v1alpha1
+kind: AuthorizationPolicy
+metadata:
+  name: ext-server-http
+  namespace: ext
+spec:
+  targetRef:
+    group: policy.linkerd.io
+    kind: Server
+    name: ext-server-http
+  requiredAuthenticationRefs:
+    - group: policy.linkerd.io
+      kind: MeshTLSAuthentication
+      name: client-only

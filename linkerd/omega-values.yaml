@@ -1,0 +1,16 @@
+# Omega chart values for the Linkerd e2e in kind.
+server:
+  # The trust domain Linkerd's mesh expansion docs use.
+  trustDomain: root.linkerd.cluster.local
+  persistence:
+    enabled: false
+agent:
+  # Identify the proxy by its pod (namespace and service account).
+  # Development and evaluation path: the server runs without
+  # --require-auth (Omega ADR 0020).
+  k8sWorkloadAttestor:
+    enabled: true
+    svidTemplate: "spiffe://root.linkerd.cluster.local/ns/{namespace}/sa/{serviceaccount}"
+# The SPIFFE CSI driver puts agent.sock into pods that ask for it.
+csi:
+  enabled: true
