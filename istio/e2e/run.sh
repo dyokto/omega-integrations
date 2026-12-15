@@ -53,7 +53,7 @@ kind load docker-image "$image" --name "$cluster" >/dev/null
 
 step "installing Omega $omega_version"
 helm repo add omega https://dyokto.github.io/omega --force-update >/dev/null
-helm repo add istio https://istio-release.storage.googleapis.com/charts --force-update >/dev/null
+helm repo add istio https://blob.istio.io/istio-release/charts --force-update >/dev/null
 helm install omega omega/omega --version "$omega_version" --namespace omega --create-namespace \
 	--values "$here/deploy/omega-values.yaml" --wait --timeout 5m >/dev/null
 kubectl -n omega rollout status daemonset/omega-agent --timeout=180s >/dev/null
