@@ -91,6 +91,11 @@ mark_ready() {
 
 metrics() { kubectl get --raw "/api/v1/namespaces/$1/pods/$2:4191/proxy/metrics"; }
 
+case "$LINKERD_PROXY_IMAGE" in
+*":$LINKERD_VERSION@sha256:"*) ;;
+*) fail "LINKERD_PROXY_IMAGE ($LINKERD_PROXY_IMAGE) is not $LINKERD_VERSION pinned by digest" ;;
+esac
+
 log "creating kind cluster $CLUSTER"
 kind delete cluster --name "$CLUSTER" >/dev/null 2>&1 || true
 kind create cluster --name "$CLUSTER" --image "$KIND_NODE_IMAGE" --wait 120s
@@ -143,7 +148,7 @@ helm install linkerd-control-plane linkerd-control-plane --repo https://helm.lin
 log "starting ext-server: proxy identity from omega agent"
 kubectl create namespace ext
 kubectl -n ext create configmap mesh-trust-anchors --from-file=ca-bundle.crt="$WORK/trust-anchors.pem"
-kubectl apply -f "$M/external.yaml"
+sed "s|\${LINKERD_PROXY_IMAGE}|$LINKERD_PROXY_IMAGE|g" "$M/external.yaml" | kubectl apply -f -
 kubectl -n ext wait pod/ext-server --for=condition=Ready --timeout=300s
 EXT_POD_IP="$(kubectl -n ext get pod ext-server -o jsonpath='{.status.podIP}')"
 sed "s/\${EXT_POD_IP}/$EXT_POD_IP/" "$M/external-workload.yaml" | kubectl apply -f -
