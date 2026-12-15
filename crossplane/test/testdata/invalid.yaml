@@ -1,0 +1,13 @@
+# Must be rejected by the XRD schema: uppercase domain label, a policy id
+# with a dot, and a non-SPIFFE admin.
+apiVersion: omega.dyokto.io/v1alpha1
+kind: ManagedDomain
+metadata:
+  name: invalid
+  namespace: team-payments
+spec:
+  domain: Payments
+  admins: [alice@example.com]
+  policies:
+    - id: bad.id
+      text: permit (principal, action, resource);

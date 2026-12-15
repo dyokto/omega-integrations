@@ -1,0 +1,23 @@
+# mTLS to Omega. omega-ca holds the CA that signed Omega's serving
+# certificate; omega-admin holds a client certificate whose URI SAN is a
+# --domain-root-admin SPIFFE ID (policy writes need one).
+apiVersion: http.m.crossplane.io/v1alpha2
+kind: ClusterProviderConfig
+metadata:
+  name: omega
+spec:
+  credentials:
+    source: None
+  tls:
+    caCertSecretRef:
+      name: omega-ca
+      namespace: crossplane-system
+      key: ca.crt
+    clientCertSecretRef:
+      name: omega-admin
+      namespace: crossplane-system
+      key: tls.crt
+    clientKeySecretRef:
+      name: omega-admin
+      namespace: crossplane-system
+      key: tls.key
