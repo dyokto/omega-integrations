@@ -81,7 +81,7 @@ spec:
         # Identity: the SVID for this ID comes from omega agent over the
         # SPIFFE Workload API. The proxy fails to start if the Workload
         # API hands it no SVID with exactly this ID.
-        - name: LINKERD2_PROXY_IDENTITY_SPIRE_SOCKET
+        - name: LINKERD2_PROXY_IDENTITY_SPIRE_WORKLOAD_API_ADDRESS
           value: unix:///spiffe-workload-api/agent.sock
         - name: LINKERD2_PROXY_IDENTITY_SERVER_ID
           value: spiffe://root.linkerd.cluster.local/ns/ext/sa/ext-server

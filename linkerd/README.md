@@ -10,7 +10,7 @@ The proxy uses Linkerd's mesh expansion mode, the mode Linkerd documents for [no
 | --- | --- |
 | [versions.env](versions.env) | Omega chart, Linkerd, Gateway API and kind node versions. |
 | [omega-values.yaml](omega-values.yaml) | Omega chart values: trust domain `root.linkerd.cluster.local`, the agent's Kubernetes workload attestor, the SPIFFE CSI driver. |
-| [manifests/external.yaml](manifests/external.yaml) | The `ext-server` pod: proxy-init, a Linkerd proxy with `LINKERD2_PROXY_IDENTITY_SPIRE_SOCKET` pointing at the CSI-mounted `agent.sock`, and an HTTP app. |
+| [manifests/external.yaml](manifests/external.yaml) | The `ext-server` pod: proxy-init, a Linkerd proxy with `LINKERD2_PROXY_IDENTITY_SPIRE_WORKLOAD_API_ADDRESS` pointing at the CSI-mounted `agent.sock`, and an HTTP app. |
 | [manifests/external-workload.yaml](manifests/external-workload.yaml) | The `ExternalWorkload` for that pod (identity `spiffe://root.linkerd.cluster.local/ns/ext/sa/ext-server`) and a `Service` that selects it. |
 | [manifests/policy.yaml](manifests/policy.yaml) | `Server`, `MeshTLSAuthentication` and `AuthorizationPolicy`: only the meshed `client` service account may call port 8080. |
 | [manifests/clients.yaml](manifests/clients.yaml) | Two injected clients (`client`, `other`) and one pod that is not meshed. |

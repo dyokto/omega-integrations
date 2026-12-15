@@ -24,7 +24,6 @@ EXT_ID="spiffe://$TD/ns/ext/sa/ext-server"
 EXT_SNI=ext-server.ext.cluster.local
 CLIENT_ID=client.client.serviceaccount.identity.linkerd.cluster.local
 URL=http://ext-server.ext.svc.cluster.local:8080/
-PF_PID=""
 
 log() { echo "[e2e] $*"; }
 ok() { echo "  ok: $*"; }
@@ -51,7 +50,6 @@ diagnostics() {
 
 cleanup() {
 	local rc=$?
-	if [[ -n "$PF_PID" ]]; then kill "$PF_PID" 2>/dev/null || true; fi
 	if [[ $rc -ne 0 ]]; then
 		diagnostics
 	fi
@@ -166,23 +164,20 @@ kubectl apply -f "$M/policy.yaml"
 log "starting clients"
 kubectl apply -f "$M/clients.yaml"
 kubectl -n client wait pod/client pod/other --for=condition=Ready --timeout=300s
-kubectl -n plain wait pod/plain --for=condition=Ready --timeout=300s
+kubectl -n plain wait pod/plain pod/tls-probe --for=condition=Ready --timeout=300s
 
 echo
 log "check 1: ext-server's proxy serves an SVID that Omega issued"
-kubectl -n ext port-forward pod/ext-server 14143:4143 >/dev/null 2>&1 &
-PF_PID=$!
+# A TLS client hello to the app port, with the proxy's SNI, reaches the
+# proxy's inbound side (iptables), which answers with its certificate.
 for _ in $(seq 1 30); do
-	if openssl s_client -connect 127.0.0.1:14143 -servername "$EXT_SNI" -showcerts </dev/null >"$WORK/s_client.txt" 2>/dev/null; then
-		grep -q 'BEGIN CERTIFICATE' "$WORK/s_client.txt" && break
-	fi
-	grep -q 'BEGIN CERTIFICATE' "$WORK/s_client.txt" 2>/dev/null && break
+	kubectl -n plain exec tls-probe -- openssl s_client -connect "$EXT_POD_IP:8080" \
+		-servername "$EXT_SNI" -showcerts </dev/null >"$WORK/s_client.txt" 2>/dev/null || true
+	grep -q 'BEGIN CERTIFICATE' "$WORK/s_client.txt" && break
 	sleep 1
 done
-kill "$PF_PID" 2>/dev/null || true
-PF_PID=""
 awk '/BEGIN CERTIFICATE/{f=1} f{print} /END CERTIFICATE/{exit}' "$WORK/s_client.txt" >"$WORK/leaf.pem"
-grep -q 'BEGIN CERTIFICATE' "$WORK/leaf.pem" || fail "ext-server's proxy presented no certificate on 4143"
+grep -q 'BEGIN CERTIFICATE' "$WORK/leaf.pem" || fail "ext-server's proxy presented no certificate"
 openssl x509 -in "$WORK/leaf.pem" -noout -subject -issuer -ext subjectAltName
 openssl x509 -in "$WORK/leaf.pem" -noout -ext subjectAltName | grep -F "URI:$EXT_ID" >/dev/null ||
 	fail "the certificate's URI SAN is not $EXT_ID"
