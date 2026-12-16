@@ -1,0 +1,41 @@
+name: gateway-api
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "gateway-api/**"
+      - ".github/workflows/gateway-api.yml"
+  pull_request:
+    paths:
+      - "gateway-api/**"
+      - ".github/workflows/gateway-api.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gateway-api-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    working-directory: gateway-api
+
+jobs:
+  validate:
+    name: lint / validate example (kind)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          version: v0.33.0
+          install_only: true
+      - name: lint
+        run: make lint
+      - name: validate
+        run: make validate
