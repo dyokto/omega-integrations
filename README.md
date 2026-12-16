@@ -1,5 +1,8 @@
 # omega-integrations
 
+> [!NOTE]
+> Archived on 2026-12-17. Nobody was using it, and the work goes to [dyokto/visado](https://github.com/dyokto/visado) and [dyokto/demo](https://github.com/dyokto/demo) for now. The code still works against the omega version it was tested with. Open an issue on [dyokto/omega](https://github.com/dyokto/omega) if you need it back.
+
 Reference integrations between [Omega](https://github.com/dyokto/omega) and the projects Omega deliberately does not ship: service meshes, gateways and other Kubernetes tools. Omega's [non-goals](https://github.com/dyokto/omega/blob/main/docs/non-goals.md) page says why these live outside the Omega repository.
 
 Each directory is one integration, with its own README and its own CI workflow. The end-to-end checks run in kind against a released Omega image and Helm chart.
