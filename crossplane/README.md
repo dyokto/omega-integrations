@@ -43,10 +43,23 @@ Omega must run with `--require-auth` and TLS: without `--require-auth`, Omega re
 ## Install
 
 1. Run Omega with `--tls-cert`, `--tls-key`, `--client-ca`, `--require-auth` and a `--domain-root-admin` for the Crossplane client identity, for example `spiffe://<trust-domain>/platform/crossplane`. [test/omega.yaml](test/omega.yaml) is the setup the end-to-end check uses.
-2. Install provider-http and the functions ([provider.yaml](provider.yaml), [functions.yaml](functions.yaml)), or build the Configuration in [package/](package/) with `make build` and push it to your registry.
+2. Install the Configuration package. Crossplane pulls provider-http and the two functions it depends on and installs the XRD and the Composition:
+
+   ```sh
+   crossplane xpkg install configuration ghcr.io/dyokto/omega-crossplane:v0.1.0
+   ```
+
+   Without the CLI, apply a `Configuration` with `spec.package: ghcr.io/dyokto/omega-crossplane:v0.1.0`. To install from this directory instead, apply [provider.yaml](provider.yaml), [functions.yaml](functions.yaml), [package/definition.yaml](package/definition.yaml) and [package/composition.yaml](package/composition.yaml).
 3. In `crossplane-system`, create the Secret `omega-ca` (key `ca.crt`, the CA of Omega's serving certificate) and the TLS Secret `omega-admin` (the client certificate whose URI SAN is the root admin's SPIFFE ID), then apply [examples/providerconfig.yaml](examples/providerconfig.yaml).
-4. Apply [package/definition.yaml](package/definition.yaml) and [package/composition.yaml](package/composition.yaml).
-5. Create a `ManagedDomain` ([examples/manageddomain.yaml](examples/manageddomain.yaml)). `spec.omega.url` defaults to `https://omega.omega-system.svc:8443` and `spec.omega.providerConfigName` to `omega`.
+4. Create a `ManagedDomain` ([examples/manageddomain.yaml](examples/manageddomain.yaml)). `spec.omega.url` defaults to `https://omega.omega-system.svc:8443` and `spec.omega.providerConfigName` to `omega`.
+
+The package is signed with cosign in GitHub Actions (keyless). To check it:
+
+```sh
+cosign verify ghcr.io/dyokto/omega-crossplane:v0.1.0 \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-identity-regexp '^https://github.com/dyokto/omega-integrations/\.github/workflows/crossplane-release\.yml@refs/tags/crossplane/v'
+```
 
 ## Checks
 
@@ -56,3 +69,7 @@ make build   # crossplane xpkg build -> bin/omega-domains.xpkg
 make test    # render + validate (Docker, or FUNCTIONS/CROSSPLANE_BINARY, see test/render.sh)
 make e2e     # kind cluster, Crossplane, provider-http, Omega
 ```
+
+## Release
+
+Push a tag `crossplane/vX.Y.Z`. [crossplane-release.yml](../.github/workflows/crossplane-release.yml) builds the package, pushes it to `ghcr.io/dyokto/omega-crossplane:vX.Y.Z` and signs it.
