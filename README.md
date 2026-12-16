@@ -7,7 +7,7 @@ Each directory is one integration, with its own README and its own CI workflow. 
 | Directory | What it does |
 | --- | --- |
 | [istio](istio/) | Istio sidecars take their mTLS identity from `omega agent` (through a small SDS bridge), and `AuthorizationPolicy` `CUSTOM` asks Omega's AuthZEN PDP through an ext_authz adapter |
-| [linkerd](linkerd/) | A Linkerd proxy in mesh expansion mode takes its identity from `omega agent` over the SPIFFE Workload API; identity only, Linkerd has no external authorization hook |
+| [linkerd](linkerd/) | A Linkerd proxy (mesh expansion mode, as an `ExternalWorkload`) takes its mesh identity from `omega agent` over the SPIFFE Workload API, and Linkerd's authorization policy applies to it. Identity only: Linkerd has no external authorization hook |
 | [gateway-api](gateway-api/) | Design proposal: Gateway API's experimental `ExternalAuth` filter in front of Omega's AuthZEN PDP, and the gaps upstream. The example HTTPRoute is validated against the v1.7.0 CRDs |
 | [crossplane](crossplane/) | Crossplane v2 Composition (provider-http) that manages Omega domains and stored Cedar policies |
 | [external-secrets](external-secrets/) | External Secrets Operator Webhook store that copies Omega's trust bundles (PEM, JWKS, SPIFFE bundle) into Secrets; SVIDs deliberately not delivered |
